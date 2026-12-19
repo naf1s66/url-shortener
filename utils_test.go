@@ -73,3 +73,60 @@ func TestGenerateRevocationTokenRandomness(t *testing.T) {
 		t.Errorf("Tokens are same but we expected random tokens.")
 	}
 }
+
+// TestHashRevocationToken verifies the behavior of the hashRevocationToken function
+// using table-driven tests.
+// Checks include happy path, malformed Base64 token, and tokens of incorrect lengths.
+func TestHashRevocationToken(t *testing.T) {
+	// Computed hash for a valid 32-byte token
+	validBytes := []byte("0123456789abcdef0123456789abcdef")
+	expectedHash := sha256.Sum256(validBytes)
+	tests := []struct {
+		name     string
+		token    string
+		wantErr  bool
+		wantHash []byte
+	}{
+		{
+			name:    "malformed Base64",
+			token:   "not@base64",
+			wantErr: true,
+		},
+		{
+			name:    "token too short",
+			token:   base64.RawURLEncoding.EncodeToString(make([]byte, 16)),
+			wantErr: true,
+		},
+		{
+			name:    "token too long",
+			token:   base64.RawURLEncoding.EncodeToString(make([]byte, 33)),
+			wantErr: true,
+		},
+		{
+			name:     "valid token",
+			token:    base64.RawURLEncoding.EncodeToString(validBytes),
+			wantErr:  false,
+			wantHash: expectedHash[:],
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			gotHash, err := hashRevocationToken(tc.token)
+			if tc.wantErr && err == nil {
+				t.Fatalf("Expected an error, got nil")
+			}
+			if !tc.wantErr && err != nil {
+				t.Fatalf("Expected no error, got %v", err)
+			}
+			// We do not care about hash comparison if we expected an error
+			if tc.wantErr {
+				return
+			}
+			// Compare computed hash with expected hash
+			if !bytes.Equal(gotHash, tc.wantHash) {
+				t.Errorf("Expected hash %x, got %x", tc.wantHash, gotHash)
+			}
+		})
+	}
+}

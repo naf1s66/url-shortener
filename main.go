@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"log"
@@ -258,23 +256,14 @@ func revokeHandler(w http.ResponseWriter, r *http.Request, repo *repository.Repo
 		http.Error(w, "Authentication Token is required", http.StatusUnauthorized)
 		return
 	}
-	//Decoding to get original 32 bytes
-	decodedBytes, err := base64.RawURLEncoding.DecodeString(token)
+	computedHash, err := hashRevocationToken(token)
 	if err != nil {
-		// Logging for internal analytics while hiding internal details from client
+		// Logging for internal analytics and hiding internal details from client
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		log.Printf("Failed to decode token: %v", err)
+		log.Printf("Invalid revocation token: %v", err)
 		http.Error(w, "Invalid authentication token", http.StatusUnauthorized)
 		return
 	}
-	//Checking if exactly 32 bytes
-	if len(decodedBytes) != 32 {
-		w.Header().Set("WWW-Authenticate", "Bearer")
-		http.Error(w, "Invalid authentication token", http.StatusUnauthorized)
-		return
-	}
-	//Rehashing
-	computedHash := sha256.Sum256(decodedBytes)
 	err = repo.RevokeByShortCode(r.Context(), shortCode, computedHash[:])
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

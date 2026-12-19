@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"math/big"
 	"strings"
 )
@@ -59,4 +60,21 @@ func generateRevocationToken() (string, []byte, error) {
 	//hash is array of bytes
 	// [32]byte -> array, []byte -> slice, hash[:] -> slice of hash array
 	return tokenString, hash[:], nil
+}
+
+// hashRevocationToken accepts a base64-encoded revocation token, decodes it,
+// checks its length, and returns its SHA-256 hash. It returns an error if the token is invalid.
+func hashRevocationToken(token string) ([]byte, error) {
+	//Decoding to get original 32 bytes
+	decodedBytes, err := base64.RawURLEncoding.DecodeString(token)
+	if err != nil {
+		return nil, err
+	}
+	//Checking if exactly 32 bytes
+	if len(decodedBytes) != 32 {
+		return nil, fmt.Errorf("decoded token length is %d, expected 32", len(decodedBytes))
+	}
+	//Rehashing
+	computedHash := sha256.Sum256(decodedBytes)
+	return computedHash[:], nil
 }
