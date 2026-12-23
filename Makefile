@@ -1,4 +1,4 @@
-.PHONY: run test fmt vet check help api-lint docker-build docker-run
+.PHONY: run test fmt vet check help api-lint docker-build docker-run compose-up compose-down compose-ps compose-logs
 
 # View all make commands
 help:
@@ -12,6 +12,10 @@ help:
 	@echo "  make api-lint      Validate the OpenAPI specification"
 	@echo "  make docker-build  Build docker image"
 	@echo "  make docker-run    Rebuilds docker image and then runs container from built docker image"
+	@echo "  make compose-up    Rebuild and start all services in the docker-compose setup"
+	@echo "  make compose-down  Stop and remove all services in the docker-compose setup"
+	@echo "  make compose-ps    View status of all services in the docker-compose setup"
+	@echo "  make compose-logs  View logs of all services in the docker-compose setup"
 
 # Read env and run program
 run:
@@ -43,3 +47,19 @@ docker-build:
 # Build the image, then start the container
 docker-run: docker-build
 	docker run --rm   --name url-shortener-smoke  --network host --env-file .env  url-shortener:runtime
+
+# Rebuild and start all services in the docker-compose setup
+compose-up:
+	docker compose up -d --build
+
+# Stop and remove all services in the docker-compose setup
+compose-down:
+	docker compose down
+
+# View status of all services in the docker-compose setup
+compose-ps:
+	docker compose ps
+
+# View logs of all services in the docker-compose setup
+compose-logs:
+	docker compose logs -f

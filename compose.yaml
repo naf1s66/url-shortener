@@ -1,0 +1,33 @@
+services:
+    db:
+        # predefined postgres image from docker hub
+        image : postgres:16
+        # environment variable for postgres db init
+        environment:
+            POSTGRES_USER: urlshortener
+            # take variable from env and ensure it is not empty AND not missing
+            POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:? POSTGRES_PASSWORD environment variable is required}
+            POSTGRES_DB: url_shortener
+        # persistant volume for db
+        volumes: 
+          - postgres_data:/var/lib/postgresql/data
+        # check if db is ready to accept connections before starting backend service
+        healthcheck:
+          test: ["CMD-SHELL", "pg_isready -U urlshortener -d url_shortener -h 127.0.0.1"]
+          interval: 5s
+          timeout: 3s
+          retries: 5
+    backend:
+        # build the service from Dockerfile in current directory
+        build: .
+        ports: 
+          - "8080:8080"
+        environment:
+          DATABASE_URL: postgres://urlshortener:${POSTGRES_PASSWORD}@db:5432/url_shortener?sslmode=disable
+          # take variable from env and ensure it is not empty AND not missing
+          ADMIN_API_TOKEN: ${ADMIN_API_TOKEN:? ADMIN_API_TOKEN environment variable is required}
+        depends_on: 
+          db:
+            condition: service_healthy
+volumes: 
+    postgres_data:
