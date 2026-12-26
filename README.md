@@ -4,14 +4,22 @@ A backend engineering learning project built with Go and PostgreSQL.
 
 The goal is to build a production-style URL shortener while learning API design, database engineering, authentication, security, caching, containerization, testing, and observability.
 
+
 ## Tech Stack
 
-- **Language:** Go (`net/http`)
-- **Database:** PostgreSQL
-- **Database access:** `pgx` / `pgxpool`
-- **Cryptography:** Go standard library (`crypto/rand`, `crypto/sha256`, `crypto/subtle`)
+| Area | Technology |
+| --- | --- |
+| Language | Go 1.25 (`net/http`) |
+| Database | PostgreSQL 16 |
+| Database Access | `pgx/v5`, `pgxpool` |
+| Cryptography | Go standard library (`crypto/rand`, `crypto/sha256`, `crypto/subtle`) |
+| API Documentation | OpenAPI 3.1, Swagger UI |
+| Containers | Multi-stage Dockerfile, Docker Compose v2 |
+| Database Migrations | Plain SQL, golang-migrate v4.20.1 |
+| Developer Tooling | GNU Make |
 
-**Planned:** Redis, Docker, Docker Compose, k6, Prometheus, Grafana, and GitHub Actions.
+**Planned:** Redis caching, load testing with k6, structured logging, Prometheus, Grafana, GitHub Actions, and deployment.
+
 
 
 ## Implemented Features
@@ -23,6 +31,56 @@ The goal is to build a production-style URL shortener while learning API design,
 - Revoke your own links using private revocation tokens.
 - Administratively revoke any link using a private admin token.
 - Check API availability through a health endpoint.
+- Generate cryptographically random six-character short codes with collision retries.
+- Validate environment configuration before starting the server.
+- Provide interactive API documentation using OpenAPI 3.1 and Swagger UI.
+- Build the Go application using a multi-stage Dockerfile.
+- Run Go and PostgreSQL together using Docker Compose.
+- Wait for PostgreSQL readiness using a database health check.
+- Manage database schema changes with versioned UP/DOWN SQL migrations.
+- Apply pending migrations automatically using golang-migrate.
+- Run automated unit tests and PostgreSQL repository integration tests.
+
+
+## Project Structure
+
+```text
+.
+├── main.go
+├── utils.go
+├── internal/
+│   ├── config/
+│   └── repository/
+├── migrations/
+│   ├── 000001_create_urls.up.sql
+│   ├── 000001_create_urls.down.sql
+│   ├── 000002_create_short_urls.up.sql
+│   ├── 000002_create_short_urls.down.sql
+│   ├── 000003_add_revocation_token_hash.up.sql
+│   └── 000003_add_revocation_token_hash.down.sql
+├── docs/
+│   ├── openapi.yaml
+│   └── swagger.html
+├── Dockerfile
+├── compose.yaml
+├── .dockerignore
+├── .env.example
+└── Makefile
+```
+
+### Architecture
+
+The project currently uses a lightweight separation of responsibilities:
+
+- `main.go` handles application startup, HTTP routing, request validation, and HTTP responses.
+- `internal/config` loads and validates environment configuration.
+- `internal/repository` encapsulates PostgreSQL operations using pgxpool.
+- `utils.go` contains short-code generation, revocation-token generation, and token hashing.
+- `migrations/` contains versioned SQL schema changes managed by golang-migrate.
+
+The application does not use an ORM.
+
+
 
 ## API Endpoints
 
@@ -100,53 +158,111 @@ The server checks the supplied credential against `ADMIN_API_TOKEN` using a timi
 
 Revocation preserves the original `revoked_at` timestamp through `COALESCE(revoked_at, NOW())`.
 
-## Local Development
+
+## Development Setup
 
 ### Requirements
 
-- Go
-- PostgreSQL
+- Go 1.25+
+- PostgreSQL 16 (for local development)
+- Docker and Docker Compose v2 (for containerized development)
 - GNU Make
-- OpenSSL (for generating the administrator token)
-- Bash-compatible shell
+- OpenSSL
+- golang-migrate v4.20.1 CLI (for local migrations)
 
-### Setup
+### Environment Configuration
 
-1. Create a PostgreSQL database named `url_shortener` and a database user with appropriate access.
-2. Apply the SQL migrations in `migrations/` in numerical order (`001`, `002`, `003`). Migrations are currently run manually.
-3. Copy the environment template:
+Copy the example configuration:
 
-   ```bash
-   cp .env.example .env
-   ```
+```bash
+cp .env.example .env
+```
 
-4. Edit `.env` and set `DATABASE_URL` to your local PostgreSQL connection string.
-5. Generate an administrator secret:
+Generate an administrator token:
 
-   ```bash
-   openssl rand -hex 32
-   ```
+```bash
+openssl rand -hex 32
+```
 
-6. Add the generated **64-character hexadecimal value** to `ADMIN_API_TOKEN` in `.env`. Do not use the example placeholder as a real token.
+Configure the following variables in `.env`:
 
-   Example configuration with placeholders:
+- `POSTGRES_PASSWORD`: Password for Docker PostgreSQL.
+- `DATABASE_URL`: Connection string for locally installed PostgreSQL.
+- `ADMIN_API_TOKEN`: Generated 64-character hexadecimal administrator token.
 
-   ```dotenv
-   DATABASE_URL='postgres://urlshortener:YOUR_PASSWORD@127.0.0.1:5432/url_shortener?sslmode=disable'
-   ADMIN_API_TOKEN='REPLACE_WITH_64_HEXADECIMAL_CHARACTERS'
-   ```
+Docker Compose uses `POSTGRES_PASSWORD` to connect its services to the `db` container. Local development uses `DATABASE_URL`.
 
-7. Start the API:
+Never commit `.env` or share private tokens.
 
-   ```bash
-   make run
-   ```
+### Option A: Docker Compose
 
-The Makefile automatically loads `.env` and starts the Go server.
+Start the backend and PostgreSQL:
+
+```bash
+make compose-up
+```
+
+Apply pending database migrations:
+
+```bash
+make migrate
+```
+
+Check the migration version:
+
+```bash
+make migrate-version
+```
+
+The PostgreSQL service includes a health check. The backend starts after PostgreSQL becomes healthy.
+
+Database data persists in a named Docker volume across container recreation.
+
+Useful commands:
+
+```bash
+make compose-ps
+make compose-logs
+make compose-down
+```
+
+`make compose-down` preserves database volumes. Avoid `docker compose down -v` unless you intentionally want to delete the database data.
+
+### Option B: Local Go and PostgreSQL
+
+Create the PostgreSQL role and database named `urlshortener` and `url_shortener`, respectively, with appropriate permissions.
+
+Set `DATABASE_URL` in `.env` to point to your local PostgreSQL instance.
+
+Install golang-migrate with PostgreSQL support:
+
+```bash
+go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@v4.20.1
+```
+
+Apply pending migrations:
+
+```bash
+make migrate-local
+```
+
+Check the migration version:
+
+```bash
+make migrate-local-version
+```
+
+Start the application:
+
+```bash
+make run
+```
+
+Local migration and application commands load `.env` automatically.
+
+### Verify the API
 
 The API listens on `http://localhost:8080`.
-
-Check the health endpoint:
 
 ```bash
 curl http://localhost:8080/health
@@ -158,8 +274,16 @@ Expected response:
 {"status":"ok"}
 ```
 
-> **Security:** Never commit `.env` or share actual administrator or per-link tokens. The localhost HTTP setup is for local development; use HTTPS when deploying the API publicly.
+Do not run the Docker and local backend simultaneously on the same port.
 
+### Migration Notes
+
+- Migrations use versioned `.up.sql` and `.down.sql` files.
+- golang-migrate tracks applied versions in the `schema_migrations` table.
+- Running migrations again applies only pending changes.
+- `STEPS=2` rolls back two migrations; `VERSION=2` migrates to version 2.
+- DOWN migrations may delete data, so use them carefully.
+- The `force` command changes migration metadata without executing SQL and should only be used for verified recovery or baselining.
 
 ### API Documentation
 
@@ -187,19 +311,33 @@ make api-lint
 ```
 
 
-### Developer Commands
 
-The project uses GNU Make to simplify common development tasks.
+### Developer Commands
 
 | Command | Description |
 | --- | --- |
-| `make run` | Load `.env` and start the Go server |
-| `make test` | Run Go tests |
-| `make fmt` | Format Go source code |
-| `make vet` | Run Go static analysis |
-| `make check` | Run tests and static analysis |
 | `make help` | Display available commands |
-| `make api-lint` | Validate the OpenAPI specification |
+| `make run` | Start Go server using local PostgreSQL |
+| `make test` | Run unit tests |
+| `make fmt` | Format Go source |
+| `make vet` | Run static analysis |
+| `make check` | Run tests and static analysis |
+| `make api-lint` | Validate OpenAPI specification |
+| `make docker-build` | Build standalone Docker image |
+| `make docker-run` | Build and run standalone Docker image |
+| `make compose-up` | Build and start Compose services |
+| `make compose-down` | Stop Compose services without deleting volumes |
+| `make compose-ps` | Inspect Compose services |
+| `make compose-logs` | Follow Compose logs |
+| `make migrate` | Apply pending Docker PostgreSQL migrations |
+| `make migrate-version` | Show Docker database version |
+| `make migrate-down STEPS=n` | Roll back Docker migrations |
+| `make migrate-goto VERSION=n` | Move Docker database to a version |
+| `make migrate-local` | Apply local PostgreSQL migrations |
+| `make migrate-local-version` | Show local database version |
+| `make migrate-local-down STEPS=n` | Roll back local migrations |
+| `make migrate-local-goto VERSION=n` | Move local database to a version |
+
 
 Run all current quality checks with:
 
@@ -207,15 +345,64 @@ Run all current quality checks with:
 make check
 ```
 
-The API endpoints have been manually tested using `curl`, including URL creation, redirection, expiration, self-service revocation, administrator revocation, authentication failures, and repeated revocation.
+## Testing
 
-Automated unit and integration tests are planned. Currently, `make test` verifies compilation because no test files have been added yet.
+### Unit Tests and Static Analysis
+
+Run automated unit tests:
+
+```bash
+make test
+```
+
+Unit tests cover configuration validation, short-code generation, revocation-token generation, and token hashing.
+
+Run tests and static analysis:
+
+```bash
+make check
+```
+
+### PostgreSQL Integration Tests
+
+Repository integration tests use the Go `integration` build tag.
+
+They require a dedicated PostgreSQL database named `url_shortener_test`, with the project migrations applied.
+
+Set `TEST_DATABASE_URL` to that database's connection string.
+
+Verify the target database:
+
+```bash
+set -a; . ./.env; set +a
+psql "$TEST_DATABASE_URL" -Atc 'SELECT current_database();'
+```
+
+Expected: `url_shortener_test`.
+
+For a fresh test database, apply migrations:
+
+```bash
+"$(go env GOPATH)/bin/migrate" \
+  -path migrations \
+  -database "$TEST_DATABASE_URL" up
+```
+
+Run the integration tests:
+
+```bash
+go test -tags=integration ./internal/repository
+```
+
+The integration tests exercise database operations, URL creation, uniqueness constraints, retrieval, and revocation behavior.
+
+`make check` does not include integration-tagged tests.
+
+Never point `TEST_DATABASE_URL` at your normal development database.
+
 
 ## Roadmap
 
-- OpenAPI specification and Swagger UI
-- Configuration and layered-architecture refactoring
-- Automated unit and integration tests
 - Redis caching and invalidation
 - Docker and Docker Compose
 - Load testing with k6

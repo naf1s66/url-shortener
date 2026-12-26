@@ -29,5 +29,19 @@ services:
         depends_on: 
           db:
             condition: service_healthy
+    migrate:
+        image: migrate/migrate:v4.20.1
+        volumes:
+          - ./migrations:/migrations:ro
+        depends_on:
+          db:
+            condition: service_healthy
+        profiles: [tools]
+        entrypoint:
+          - migrate
+          - -path
+          - /migrations
+          - -database
+          - postgres://urlshortener:${POSTGRES_PASSWORD}@db:5432/${MIGRATION_DB:-url_shortener}?sslmode=disable
 volumes: 
     postgres_data:
